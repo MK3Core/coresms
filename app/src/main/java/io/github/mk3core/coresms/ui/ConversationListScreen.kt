@@ -257,7 +257,7 @@ private fun ListSections.all(): List<Conversation> = pinned + attention + earlie
 /** A conversation just moved into humans (false) or bots (true); [id] tells repeat moves apart. */
 private data class Arrival(val to: Inbox, val id: Int)
 
-/** humans | bots, under the title. bots shows how many are waiting. */
+/** humans | bots | bad bots, under the title. bots shows how many are waiting. */
 @Composable
 private fun InboxTabs(
     tab: Inbox,
@@ -265,7 +265,7 @@ private fun InboxTabs(
     arrival: Arrival?,
     isNew: (Int) -> Boolean,
     onPlayed: (Int) -> Unit,
-    onSelect: (Boolean) -> Unit,
+    onSelect: (Inbox) -> Unit,
 ) {
     // The wide gap leaves clear room for the "+1" beside "humans".
     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(TAB_GAP)) {
