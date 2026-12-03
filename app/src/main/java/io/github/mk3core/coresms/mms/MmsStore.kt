@@ -51,6 +51,12 @@ object MmsStore {
             )?.use { if (it.moveToFirst()) it.getLong(0) else null }
         }.getOrNull()
 
+    /** The conversation an MMS is in. */
+    fun threadIdOf(context: Context, messageId: Long): Long? = runCatching {
+        context.contentResolver.query(messageUri(messageId), arrayOf(Mms.THREAD_ID), null, null, null)
+            ?.use { if (it.moveToFirst()) it.getLong(0) else null }
+    }.getOrNull()
+
     /**
      * Saves an MMS notification ("a message is waiting at the carrier") as a
      * not-yet-downloaded message in the sender's thread. Returns its id.

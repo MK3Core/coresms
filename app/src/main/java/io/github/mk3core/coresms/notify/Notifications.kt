@@ -27,8 +27,10 @@ import io.github.mk3core.coresms.ThreadActivity
 import io.github.mk3core.coresms.data.Contact
 import io.github.mk3core.coresms.data.Conversation
 import io.github.mk3core.coresms.data.Conversations
+import io.github.mk3core.coresms.data.Inbox
 import io.github.mk3core.coresms.data.Message
 import io.github.mk3core.coresms.data.Messages
+import io.github.mk3core.coresms.data.Updates
 import io.github.mk3core.coresms.reactions.Reactions
 
 /**
@@ -65,6 +67,12 @@ object Notifications {
 
     /** A message arrived in [threadId]: show or update its notification. */
     fun updateForNewMessage(context: Context, threadId: Long) {
+        // Bad bots are blocked: their messages arrive already read, without a sound.
+        if (Updates.isBadBot(context, threadId)) {
+            Conversations.markRead(context, threadId)
+            cancel(context, threadId)
+            return
+        }
         if (threadId == visibleThreadId) return
         update(context, threadId, alert = true)
     }
@@ -77,7 +85,12 @@ object Notifications {
             return
         }
         val conversation = Conversations.find(context, threadId) ?: return
-        val isUpdate = io.github.mk3core.coresms.data.Updates.isUpdate(context, conversation.copy(date = unread.last().date))
+        val inbox = Updates.inboxOf(context, conversation.copy(date = unread.last().date))
+        if (inbox == Inbox.BadBots) {
+            cancel(context, threadId)
+            return
+        }
+        val isUpdate = inbox == Inbox.Bots
         val shortcutId = pushShortcut(context, conversation)
         val people = conversation.people.associateBy { it.address }
 

@@ -20,8 +20,8 @@ data class Conversation(
     val unreadCount: Int,
     val hasPendingMms: Boolean,
     val pinned: Boolean,
-    /** Codes, alerts and other automated texts, kept in the Updates tab (see Updates). */
-    val isUpdate: Boolean = false,
+    /** Which tab it lives in (see Updates). */
+    val inbox: Inbox = Inbox.Humans,
 ) {
     val isGroup: Boolean get() = people.size > 1
     val title: String
@@ -79,7 +79,7 @@ object Conversations {
                         hasPendingMms = threadId in pendingMms,
                         pinned = threadId in pinned,
                     )
-                    result += conversation.copy(isUpdate = Updates.isUpdate(context, conversation))
+                    result += conversation.copy(inbox = Updates.inboxOf(context, conversation))
                 }
             }
         }

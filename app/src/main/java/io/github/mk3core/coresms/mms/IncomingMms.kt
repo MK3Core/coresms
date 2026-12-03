@@ -2,6 +2,8 @@ package io.github.mk3core.coresms.mms
 
 import android.content.Context
 import android.util.Log
+import io.github.mk3core.coresms.data.Conversations
+import io.github.mk3core.coresms.data.Updates
 import io.github.mk3core.coresms.mmslib.pdu.NotificationInd
 import io.github.mk3core.coresms.mmslib.pdu.PduParser
 
@@ -47,6 +49,14 @@ object IncomingMms {
                 .format(java.util.Date(it * 1000))
         }.orEmpty()
         MmsLog.record(context, id, "Carrier announced a picture message$size$expiry")
+        // Bad bots are blocked: spam pictures cost data and can carry harmful
+        // files. It stays in the conversation, to download by hand.
+        val threadId = MmsStore.threadIdOf(context, id)
+        if (threadId != null && Updates.isBadBot(context, threadId)) {
+            MmsLog.record(context, id, "Not downloaded: the sender is a bad bot")
+            Conversations.markRead(context, threadId)
+            return
+        }
         MmsDownloadWorker.enqueue(context, id)
     }
 

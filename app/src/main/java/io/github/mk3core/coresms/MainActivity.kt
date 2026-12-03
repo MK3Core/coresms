@@ -20,6 +20,7 @@ import io.github.mk3core.coresms.compose.ComposeActivity
 import io.github.mk3core.coresms.data.ContactsRepo
 import io.github.mk3core.coresms.data.Conversation
 import io.github.mk3core.coresms.data.Conversations
+import io.github.mk3core.coresms.data.Inbox
 import io.github.mk3core.coresms.data.MessageChanges
 import io.github.mk3core.coresms.data.Prefs
 import io.github.mk3core.coresms.data.SearchIndex
@@ -45,8 +46,8 @@ class MainActivity : ComponentActivity() {
     private var numberUnknown by mutableStateOf(false)
     private var conversations by mutableStateOf(emptyList<Conversation>())
     private var messageSearch by mutableStateOf(false)
-    /** The bots tab is showing (otherwise humans). */
-    private var showBots by mutableStateOf(false)
+    /** The tab showing. */
+    private var tab by mutableStateOf(Inbox.Humans)
     private var searching by mutableStateOf(false)
     /** Counts arrivals back at the list (from a conversation, settings, another app); each one starts both tabs at the top. */
     private var listVisit by mutableIntStateOf(0)
@@ -79,7 +80,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        showBots = savedInstanceState?.getBoolean(STATE_SHOW_BOTS) ?: false
+        tab = savedInstanceState?.getString(STATE_TAB)?.let(::inboxNamed) ?: Inbox.Humans
         searching = savedInstanceState?.getBoolean(STATE_SEARCHING) ?: false
         // A rotation keeps whatever tab you'd moved to since.
         if (savedInstanceState == null) applyListIntent(intent)
@@ -111,16 +112,16 @@ class MainActivity : ComponentActivity() {
                         showPermissionBanner = missingPermissions.isNotEmpty(),
                         showNumberBanner = numberUnknown && missingPermissions.isEmpty(),
                         messageSearch = messageSearch,
-                        showBots = showBots,
+                        tab = tab,
                         searching = searching,
                         visit = listVisit,
                         actions = ListActions(
                             onOpen = ::openThread,
-                            onShowBots = { showBots = it },
+                            onShowTab = { tab = it },
                             onSearching = { open ->
                                 searching = open
                                 // Up from search is the humans list.
-                                if (!open) showBots = false
+                                if (!open) tab = Inbox.Humans
                             },
                             onNew = { startActivity(Intent(this, ComposeActivity::class.java)) },
                             onSettings = { startActivity(Intent(this, SettingsActivity::class.java)) },
@@ -144,12 +145,19 @@ class MainActivity : ComponentActivity() {
                                     Notifications.cancel(applicationContext, c.threadId)
                                 }
                             },
-                            onMove = { c, toUpdates ->
+                            onMove = { c, to ->
                                 // Saved and shown right away, so the row leaves with the swipe
                                 // instead of springing back until the list reloads.
-                                Updates.move(applicationContext, c, toUpdates)
+                                Updates.move(applicationContext, c, to)
                                 conversations = conversations.map {
-                                    if (it.threadId == c.threadId) it.copy(isUpdate = toUpdates) else it
+                                    if (it.threadId == c.threadId) it.copy(inbox = to) else it
+                                }
+                                if (to == Inbox.BadBots) {
+                                    // Blocking covers what's already there too: read, and no notification.
+                                    lifecycleScope.launch(Dispatchers.IO) {
+                                        Conversations.markRead(applicationContext, c.threadId)
+                                        Notifications.cancel(applicationContext, c.threadId)
+                                    }
                                 }
                                 MessageChanges.notifyLocalChange()
                             },
@@ -176,14 +184,14 @@ class MainActivity : ComponentActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        outState.putBoolean(STATE_SHOW_BOTS, showBots)
+        outState.putString(STATE_TAB, tab.name)
         outState.putBoolean(STATE_SEARCHING, searching)
     }
 
     /** Arriving "up" from a conversation: show its tab, not search. */
     private fun applyListIntent(intent: Intent?) {
-        if (intent?.hasExtra(EXTRA_SHOW_BOTS) != true) return
-        showBots = intent.getBooleanExtra(EXTRA_SHOW_BOTS, false)
+        val named = intent?.getStringExtra(EXTRA_TAB)?.let(::inboxNamed) ?: return
+        tab = named
         searching = false
     }
 
@@ -249,15 +257,17 @@ class MainActivity : ComponentActivity() {
     }
 
     companion object {
-        private const val EXTRA_SHOW_BOTS = "show_bots"
-        private const val STATE_SHOW_BOTS = "show_bots"
+        private const val EXTRA_TAB = "tab"
+        private const val STATE_TAB = "tab"
         private const val STATE_SEARCHING = "searching"
 
-        /** The conversation list on the humans or bots tab, reusing the open list if there is one. */
-        fun listIntent(context: Context, showBots: Boolean): Intent =
+        /** The conversation list on [tab], reusing the open list if there is one. */
+        fun listIntent(context: Context, tab: Inbox): Intent =
             Intent(context, MainActivity::class.java)
-                .putExtra(EXTRA_SHOW_BOTS, showBots)
+                .putExtra(EXTRA_TAB, tab.name)
                 .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+
+        private fun inboxNamed(name: String): Inbox? = Inbox.entries.firstOrNull { it.name == name }
 
         /** A conversation you're actively texting in stays on the first screen this long after its last message. */
         private const val ACTIVE_WINDOW_MS = 20 * 60 * 1000L

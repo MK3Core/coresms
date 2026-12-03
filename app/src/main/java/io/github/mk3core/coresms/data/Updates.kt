@@ -3,9 +3,21 @@ package io.github.mk3core.coresms.data
 import android.content.Context
 import java.util.concurrent.ConcurrentHashMap
 
+/** The three tabs a conversation can live in. */
+enum class Inbox {
+    /** People. */
+    Humans,
+    /** Codes, alerts and other automated texts. */
+    Bots,
+    /** Spam: blocked. No notifications, arrives already read, pictures don't download. */
+    BadBots,
+}
+
 /**
- * Sorts conversations into Conversations (people) and Updates (codes,
- * alerts, automated texts), so automated messages stay out of the way.
+ * Sorts conversations into humans (people), bots (codes, alerts, automated
+ * texts) and bad bots (spam), so automated messages stay out of the way.
+ *
+ * Nothing goes into bad bots automatically: only conversations you move there.
  *
  * A choice you make by moving a conversation always wins and is remembered
  * for its sender, so their future texts land in the same place. Otherwise a
@@ -20,21 +32,27 @@ import java.util.concurrent.ConcurrentHashMap
  */
 object Updates {
 
-    /** True if [conversation] belongs in Updates. Does a little disk work for unknown numbers; call off the main thread. */
-    fun isUpdate(context: Context, conversation: Conversation): Boolean {
+    /** The tab [conversation] belongs in. Does a little disk work for unknown numbers; call off the main thread. */
+    fun inboxOf(context: Context, conversation: Conversation): Inbox {
         val people = conversation.people
-        if (people.isEmpty()) return false
+        if (people.isEmpty()) return Inbox.Humans
         Prefs.inboxChoice(context, key(people))?.let { return it }
-        if (people.size > 1) return false
+        if (people.size > 1) return Inbox.Humans
         val person = people[0]
-        if (person.name != null) return false
-        if (isAutomatedSender(person.address) || isTollFree(person.address)) return true
-        return looksLikeCodeSender(context, conversation.threadId, conversation.date)
+        if (person.name != null) return Inbox.Humans
+        if (isAutomatedSender(person.address) || isTollFree(person.address)) return Inbox.Bots
+        return if (looksLikeCodeSender(context, conversation.threadId, conversation.date)) Inbox.Bots else Inbox.Humans
     }
 
-    /** Remembers that this conversation's sender belongs in Updates (or not). */
-    fun move(context: Context, conversation: Conversation, toUpdates: Boolean) {
-        Prefs.setInboxChoice(context, key(conversation.people), toUpdates)
+    /** True if the conversation in [threadId] was moved to bad bots. Reads no messages, so it's quick enough for incoming ones. */
+    fun isBadBot(context: Context, threadId: Long): Boolean {
+        val people = Conversations.recipients(context, threadId)
+        return people.isNotEmpty() && Prefs.inboxChoice(context, key(people)) == Inbox.BadBots
+    }
+
+    /** Remembers that this conversation's sender belongs in [to]. */
+    fun move(context: Context, conversation: Conversation, to: Inbox) {
+        Prefs.setInboxChoice(context, key(conversation.people), to)
         codeSenders.remove(conversation.threadId)
     }
 
