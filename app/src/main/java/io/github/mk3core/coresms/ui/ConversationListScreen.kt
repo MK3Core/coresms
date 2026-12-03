@@ -75,6 +75,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import io.github.mk3core.coresms.data.Words
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import kotlinx.coroutines.delay
@@ -371,7 +372,13 @@ private fun PlainList(
     // the row that was first on screen in place, and a new conversation lands
     // above it, out of sight. canScrollBackward still describes the old list here.
     val atTop = Snapshot.withoutReadObservation { !listState.canScrollBackward }
-    remember(all, pinned) { if (atTop) listState.requestScrollToItem(0) }
+    val pin = remember(all, pinned) { TopPin(atTop) }
+    SideEffect {
+        if (pin.pending) {
+            pin.pending = false
+            listState.requestScrollToItem(0)
+        }
+    }
     val showEmpty = showUpdates && all.isEmpty() && pinned.isEmpty()
     val hasTop = showPermissionBanner || showNumberBanner || pinned.isNotEmpty() || showEmpty
     LazyColumn(
@@ -418,6 +425,9 @@ private fun PlainList(
         }
     }
 }
+
+/** A list change that should keep the list at its top, done once after it's shown. */
+private class TopPin(var pending: Boolean)
 
 /** Retro's new-message button: plain text in a box, white on black like everything else. */
 @Composable
