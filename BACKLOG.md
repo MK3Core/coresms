@@ -110,6 +110,27 @@ a delay on our side.
     or the icons pack, or leaving out x86 native libraries and license
     files. Each saves a few hundred KB at most once R8 is on.
 - **Contact cards** (vCard) open in another app rather than inside CoreSMS.
+- **Bots list drags down past its top (unsolved, 2026-11-24).** On the
+  bots tab, pulling down at the top drags every row down the screen until
+  the list is blank, and it's slow to come back. Humans doesn't do this at
+  the top. Seen on the Pixel 9 Pro (GrapheneOS).
+  - **Tried, didn't fix it:** v0.7.7 gave each tab its own list and scroll
+    position (`key(showUpdates)` plus a `LazyListState` per tab). v0.7.8
+    turned off the end-of-list stretch (`overscrollEffect = null` on the
+    `PlainList` LazyColumn). Both changes are still in; the second can be
+    reverted if the stretch is missed.
+  - **Ruled out:** the list screen has no custom drag, nested scroll or
+    pull-to-refresh code, and the list has nothing above the first bot.
+  - **Still suspect:** the rows' `SwipeToDismissBox` (bots rows swipe the
+    other way from humans) and `animateItem()` placement animations, maybe
+    set off by a reload during the drag. The bots list is short enough
+    not to fill the screen, which humans isn't.
+  - **v0.7.9 tries (untested on the phone yet):** dropped the empty item
+    at the top of the list (it's only there when it shows something) and
+    turned off the rows' glide to new places (`animateItem(placementSpec =
+    null)`), so a reload mid-drag can't slide the whole list down.
+  - **Next step if that doesn't do it:** a screen recording of the drag,
+    then reproduce in an emulator with only a few bots.
 
 ## Decided since
 

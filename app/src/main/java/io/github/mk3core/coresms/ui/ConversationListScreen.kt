@@ -48,7 +48,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -131,6 +131,8 @@ fun ConversationListScreen(
     /** The bots tab is showing (otherwise humans). */
     showBots: Boolean,
     searching: Boolean,
+    /** Changes each time you come back to the list; both tabs then start at the top. */
+    visit: Int,
     actions: ListActions,
 ) {
     val showUpdates = showBots
@@ -145,9 +147,6 @@ fun ConversationListScreen(
     // Back (button or gesture) leaves search for the conversation list, not the app.
     BackHandler(enabled = searching) { closeSearch() }
     var confirmDelete by remember { mutableStateOf<Conversation?>(null) }
-    // Each tab remembers where you were in it, also across a visit to search.
-    val humansListState = rememberLazyListState()
-    val botsListState = rememberLazyListState()
     // Back from bots returns to humans before leaving the app.
     BackHandler(enabled = showUpdates && !searching) { actions.onShowBots(false) }
     // The tab a conversation was just moved to, which pulses to show where it went.
@@ -223,13 +222,12 @@ fun ConversationListScreen(
         if (searching) {
             SearchResults(sections, query, messageSearch, actions, menu, Modifier.padding(padding))
         } else {
-            // A fresh list per tab, each keeping its own scroll position. One shared
-            // list carried humans' position into bots and animated humans' rows out
-            // of it, so bots could open scrolled partway or past its end.
-            key(showUpdates) {
+            // A fresh list, at the top, for every tab switch and every return to
+            // the list. One shared list carried humans' position into bots, and a
+            // remembered position hid new conversations above the screen.
+            key(showUpdates, visit) {
                 PlainList(
                     sections, showUpdates, showPermissionBanner, showNumberBanner, actions, menu,
-                    if (showUpdates) botsListState else humansListState,
                     Modifier.padding(padding),
                 )
             }
@@ -362,13 +360,20 @@ private fun PlainList(
     showNumberBanner: Boolean,
     actions: ListActions,
     menu: RowMenu,
-    listState: LazyListState,
     modifier: Modifier,
 ) {
+    val listState = rememberLazyListState()
     val all = remember(sections, showUpdates) {
         (sections.attention + sections.earlier).filter { it.isUpdate == showUpdates }.sortedByDescending { it.date }
     }
     val pinned = remember(sections, showUpdates) { sections.pinned.filter { it.isUpdate == showUpdates } }
+    // At the top when the list changes, stay at the top. Otherwise the list keeps
+    // the row that was first on screen in place, and a new conversation lands
+    // above it, out of sight. canScrollBackward still describes the old list here.
+    val atTop = Snapshot.withoutReadObservation { !listState.canScrollBackward }
+    remember(all, pinned) { if (atTop) listState.requestScrollToItem(0) }
+    val showEmpty = showUpdates && all.isEmpty() && pinned.isEmpty()
+    val hasTop = showPermissionBanner || showNumberBanner || pinned.isNotEmpty() || showEmpty
     LazyColumn(
         modifier.fillMaxSize(),
         state = listState,
@@ -377,7 +382,9 @@ private fun PlainList(
         // pull dragged every row down the screen and left it blank for a moment.
         overscrollEffect = null,
     ) {
-        item(key = "top") {
+        // Only when it has something in it: an empty item at the top gave the
+        // list nothing real to hold on to there.
+        if (hasTop) item(key = "top") {
             Column(Modifier.fillMaxWidth()) {
                 if (showPermissionBanner) {
                     InfoCard(
@@ -394,7 +401,7 @@ private fun PlainList(
                     ) { TextButton(onClick = actions.onAddNumber) { Text(stringResource(R.string.banner_number_button)) } }
                 }
                 if (pinned.isNotEmpty()) PinnedRow(pinned, menu)
-                if (showUpdates && all.isEmpty() && pinned.isEmpty()) {
+                if (showEmpty) {
                     Text(
                         stringResource(R.string.updates_empty),
                         style = MaterialTheme.typography.bodyMedium,
@@ -405,7 +412,9 @@ private fun PlainList(
             }
         }
         items(all, key = { it.threadId }) {
-            SwipeToMove(it, menu, Modifier.animateItem()) { ConversationRow(it, emphasized = it.needsAttention, menu = menu) }
+            // Rows fade in and out but don't glide to new places: the slow glide
+            // dragged the whole list down the screen when it reloaded at the top.
+            SwipeToMove(it, menu, Modifier.animateItem(placementSpec = null)) { ConversationRow(it, emphasized = it.needsAttention, menu = menu) }
         }
     }
 }

@@ -10,6 +10,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.Lifecycle
@@ -47,6 +48,8 @@ class MainActivity : ComponentActivity() {
     /** The bots tab is showing (otherwise humans). */
     private var showBots by mutableStateOf(false)
     private var searching by mutableStateOf(false)
+    /** Counts arrivals back at the list (from a conversation, settings, another app); each one starts both tabs at the top. */
+    private var listVisit by mutableIntStateOf(0)
 
     /**
      * Conversations that were on the first screen when you opened one. They
@@ -110,6 +113,7 @@ class MainActivity : ComponentActivity() {
                         messageSearch = messageSearch,
                         showBots = showBots,
                         searching = searching,
+                        visit = listVisit,
                         actions = ListActions(
                             onOpen = ::openThread,
                             onShowBots = { showBots = it },
@@ -167,6 +171,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         applyListIntent(intent)
+        listVisit++
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -180,6 +185,11 @@ class MainActivity : ComponentActivity() {
         if (intent?.hasExtra(EXTRA_SHOW_BOTS) != true) return
         showBots = intent.getBooleanExtra(EXTRA_SHOW_BOTS, false)
         searching = false
+    }
+
+    override fun onRestart() {
+        super.onRestart()
+        listVisit++
     }
 
     override fun onStart() {
