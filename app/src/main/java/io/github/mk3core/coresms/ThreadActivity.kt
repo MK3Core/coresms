@@ -28,6 +28,7 @@ import io.github.mk3core.coresms.data.DownloadState
 import io.github.mk3core.coresms.data.Contact
 import io.github.mk3core.coresms.data.Conversation
 import io.github.mk3core.coresms.data.Conversations
+import io.github.mk3core.coresms.data.Inbox
 import io.github.mk3core.coresms.data.Updates
 import io.github.mk3core.coresms.data.Message
 import io.github.mk3core.coresms.data.MessageChanges
@@ -119,6 +120,7 @@ class ThreadActivity : ComponentActivity() {
                         hasUnread = hasUnread,
                         resumed = resumed,
                         focusKey = focusKey,
+                        badBot = inbox == Inbox.BadBots,
                     ),
                     actions = ThreadActions(
                         onBack = ::navigateUp,
@@ -148,6 +150,7 @@ class ThreadActivity : ComponentActivity() {
                         onAskResend = { resendFor = it },
                         onConfirmResend = ::askToResend,
                         onCancelResend = { resendFor = null },
+                        onMoveTo = ::moveTo,
                         onCaughtUp = {
                             lifecycleScope.launch(Dispatchers.IO) { Conversations.markRead(applicationContext, threadId) }
                         },
@@ -200,8 +203,8 @@ class ThreadActivity : ComponentActivity() {
             Conversations.recipients(context, threadId) to Messages.loadPage(context, threadId, pageSize)
         }
         val newest = page.messages.maxOfOrNull { it.date } ?: 0L
-        isBot = withContext(Dispatchers.IO) {
-            Updates.isUpdate(context, Conversation(threadId, loadedPeople, newest, "", 0, false, false))
+        inbox = withContext(Dispatchers.IO) {
+            Updates.inboxOf(context, Conversation(threadId, loadedPeople, newest, "", 0, false, false))
         }
         val loadedMessages = withContext(Dispatchers.Default) { ReactionFolding.fold(page.messages) }
         people = loadedPeople
@@ -213,12 +216,19 @@ class ThreadActivity : ComponentActivity() {
 
     private fun recipients() = people.map { it.address }
 
-    /** Whether this conversation is in the bots tab, which is where up leads. */
-    private var isBot = false
+    /** The tab this conversation lives in, which is where up leads. */
+    private var inbox by mutableStateOf(Inbox.Humans)
+
+    /** Moves this conversation's sender to [to], from the bar a bad bot shows. */
+    private fun moveTo(to: Inbox) {
+        Updates.move(applicationContext, Conversation(threadId, people, 0, "", 0, false, false), to)
+        inbox = to
+        MessageChanges.notifyLocalChange()
+    }
 
     /** Up a level: the conversation list, on this conversation's tab, with search closed. */
     private fun navigateUp() {
-        startActivity(MainActivity.listIntent(this, showBots = isBot))
+        startActivity(MainActivity.listIntent(this, inbox))
         finish()
     }
 

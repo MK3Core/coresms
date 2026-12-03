@@ -65,6 +65,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.mk3core.coresms.R
 import io.github.mk3core.coresms.data.Conversation
+import io.github.mk3core.coresms.data.Inbox
 import io.github.mk3core.coresms.data.MessageHit
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -104,7 +105,7 @@ data class ListSections(
 
 class ListActions(
     val onOpen: (Conversation) -> Unit,
-    val onShowBots: (Boolean) -> Unit,
+    val onShowTab: (Inbox) -> Unit,
     /** Opens or closes search; closing it returns to the humans tab. */
     val onSearching: (Boolean) -> Unit,
     val onNew: () -> Unit,
@@ -112,8 +113,8 @@ class ListActions(
     val onTogglePin: (Conversation) -> Unit,
     val onToggleRead: (Conversation) -> Unit,
     val onDelete: (Conversation) -> Unit,
-    /** Moves a conversation to bots (or back to humans), remembered for its sender. */
-    val onMove: (Conversation, toUpdates: Boolean) -> Unit,
+    /** Moves a conversation to another tab, remembered for its sender. */
+    val onMove: (Conversation, to: Inbox) -> Unit,
     val onFixPermissions: () -> Unit,
     val onAddNumber: () -> Unit,
     /** Messages containing the query's words, best first (see SearchIndex). */
@@ -129,14 +130,13 @@ fun ConversationListScreen(
     showNumberBanner: Boolean,
     /** Search looks inside every message, not just names and latest messages. */
     messageSearch: Boolean,
-    /** The bots tab is showing (otherwise humans). */
-    showBots: Boolean,
+    /** The tab showing. */
+    tab: Inbox,
     searching: Boolean,
     /** Changes each time you come back to the list; both tabs then start at the top. */
     visit: Int,
     actions: ListActions,
 ) {
-    val showUpdates = showBots
     var query by rememberSaveable { mutableStateOf("") }
     // Search can also be closed from outside (coming up from a conversation).
     LaunchedEffect(searching) { if (!searching) query = "" }
@@ -149,15 +149,17 @@ fun ConversationListScreen(
     BackHandler(enabled = searching) { closeSearch() }
     var confirmDelete by remember { mutableStateOf<Conversation?>(null) }
     // Back from bots returns to humans before leaving the app.
-    BackHandler(enabled = showUpdates && !searching) { actions.onShowBots(false) }
+    // Back from bots or bad bots returns to humans before leaving the app.
+    BackHandler(enabled = tab != Inbox.Humans && !searching) { actions.onShowTab(Inbox.Humans) }
     // The tab a conversation was just moved to, which pulses to show where it went.
     var arrival by remember { mutableStateOf<Arrival?>(null) }
     // The newest arrival already animated. Tabs leave the screen during search,
     // and without this they'd replay the last pulse when they come back.
     var playedArrival by remember { mutableStateOf(0) }
-    fun move(conversation: Conversation, toUpdates: Boolean) {
-        actions.onMove(conversation, toUpdates)
-        arrival = Arrival(toUpdates, (arrival?.id ?: 0) + 1)
+    fun move(conversation: Conversation, to: Inbox) {
+        actions.onMove(conversation, to)
+        // Bad bots stays quiet: no pulse, no +1.
+        if (to != Inbox.BadBots) arrival = Arrival(to, (arrival?.id ?: 0) + 1)
     }
 
     Scaffold(
@@ -188,14 +190,14 @@ fun ConversationListScreen(
                     },
                 )
                 if (!searching) {
-                    val updatesWaiting = remember(sections) { sections.all().count { it.isUpdate && it.needsAttention } }
+                    val botsWaiting = remember(sections) { sections.all().count { it.inbox == Inbox.Bots && it.needsAttention } }
                     InboxTabs(
-                        showUpdates,
-                        updatesWaiting,
+                        tab,
+                        botsWaiting,
                         arrival,
                         isNew = { it > playedArrival },
                         onPlayed = { playedArrival = maxOf(playedArrival, it) },
-                        onSelect = actions.onShowBots,
+                        onSelect = actions.onShowTab,
                     )
                 }
             }
@@ -226,9 +228,9 @@ fun ConversationListScreen(
             // A fresh list, at the top, for every tab switch and every return to
             // the list. One shared list carried humans' position into bots, and a
             // remembered position hid new conversations above the screen.
-            key(showUpdates, visit) {
+            key(tab, visit) {
                 PlainList(
-                    sections, showUpdates, showPermissionBanner, showNumberBanner, actions, menu,
+                    sections, tab, showPermissionBanner, showNumberBanner, actions, menu,
                     Modifier.padding(padding),
                 )
             }
@@ -253,13 +255,13 @@ fun ConversationListScreen(
 private fun ListSections.all(): List<Conversation> = pinned + attention + earlier
 
 /** A conversation just moved into humans (false) or bots (true); [id] tells repeat moves apart. */
-private data class Arrival(val toUpdates: Boolean, val id: Int)
+private data class Arrival(val to: Inbox, val id: Int)
 
 /** humans | bots, under the title. bots shows how many are waiting. */
 @Composable
 private fun InboxTabs(
-    showUpdates: Boolean,
-    updatesWaiting: Int,
+    tab: Inbox,
+    botsWaiting: Int,
     arrival: Arrival?,
     isNew: (Int) -> Boolean,
     onPlayed: (Int) -> Unit,
@@ -269,26 +271,44 @@ private fun InboxTabs(
     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(TAB_GAP)) {
         InboxTab(
             stringResource(R.string.tab_conversations),
-            selected = !showUpdates,
-            arrival = arrival?.takeIf { !it.toUpdates },
+            selected = tab == Inbox.Humans,
+            arrival = arrival?.takeIf { it.to == Inbox.Humans },
             isNew = isNew,
             onPlayed = onPlayed,
-            onClick = { onSelect(false) },
+            onClick = { onSelect(Inbox.Humans) },
         )
         InboxTab(
-            stringResource(R.string.tab_updates) + if (updatesWaiting > 0) " $updatesWaiting" else "",
-            selected = showUpdates,
-            arrival = arrival?.takeIf { it.toUpdates },
+            stringResource(R.string.tab_updates) + if (botsWaiting > 0) " $botsWaiting" else "",
+            selected = tab == Inbox.Bots,
+            arrival = arrival?.takeIf { it.to == Inbox.Bots },
             isNew = isNew,
             onPlayed = onPlayed,
-            onClick = { onSelect(true) },
+            onClick = { onSelect(Inbox.Bots) },
+        )
+        // Only there to check for mistakes: no count, and dimmer than the others.
+        InboxTab(
+            stringResource(R.string.tab_bad_bots),
+            selected = tab == Inbox.BadBots,
+            arrival = null,
+            isNew = isNew,
+            onPlayed = onPlayed,
+            dim = true,
+            onClick = { onSelect(Inbox.BadBots) },
         )
     }
 }
 
 /** One tab. When a conversation lands in it, its name swells briefly and a "+1" floats up and fades. */
 @Composable
-private fun InboxTab(label: String, selected: Boolean, arrival: Arrival?, isNew: (Int) -> Boolean, onPlayed: (Int) -> Unit, onClick: () -> Unit) {
+private fun InboxTab(
+    label: String,
+    selected: Boolean,
+    arrival: Arrival?,
+    isNew: (Int) -> Boolean,
+    onPlayed: (Int) -> Unit,
+    dim: Boolean = false,
+    onClick: () -> Unit,
+) {
     val pulse = remember { Animatable(1f) }
     val plusOne = remember { Animatable(0f) }
     LaunchedEffect(arrival?.id) {
@@ -303,7 +323,11 @@ private fun InboxTab(label: String, selected: Boolean, arrival: Arrival?, isNew:
         plusOne.animateTo(0f, tween(1100, delayMillis = 300))
     }
     val highlighted = selected || plusOne.value > 0f
-    val color = if (highlighted) MaterialTheme.colorScheme.onBackground else LocalChatColors.current.subtle
+    val color = when {
+        highlighted -> MaterialTheme.colorScheme.onBackground
+        dim -> LocalChatColors.current.subtle.copy(alpha = 0.6f)
+        else -> LocalChatColors.current.subtle
+    }
     Column(
         Modifier.clickable(onClick = onClick).padding(horizontal = 8.dp, vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -351,12 +375,12 @@ private fun InboxTab(label: String, selected: Boolean, arrival: Arrival?, isNew:
 /**
  * Pinned conversations across the top, then every conversation newest first.
  * Unread ones stand out by weight and their count, not by position.
- * [showUpdates] picks the bots tab instead of humans.
+ * [tab] picks which tab's conversations.
  */
 @Composable
 private fun PlainList(
     sections: ListSections,
-    showUpdates: Boolean,
+    tab: Inbox,
     showPermissionBanner: Boolean,
     showNumberBanner: Boolean,
     actions: ListActions,
@@ -364,10 +388,10 @@ private fun PlainList(
     modifier: Modifier,
 ) {
     val listState = rememberLazyListState()
-    val all = remember(sections, showUpdates) {
-        (sections.attention + sections.earlier).filter { it.isUpdate == showUpdates }.sortedByDescending { it.date }
+    val all = remember(sections, tab) {
+        (sections.attention + sections.earlier).filter { it.inbox == tab }.sortedByDescending { it.date }
     }
-    val pinned = remember(sections, showUpdates) { sections.pinned.filter { it.isUpdate == showUpdates } }
+    val pinned = remember(sections, tab) { sections.pinned.filter { it.inbox == tab } }
     // At the top when the list changes, stay at the top. Otherwise the list keeps
     // the row that was first on screen in place, and a new conversation lands
     // above it, out of sight. canScrollBackward still describes the old list here.
@@ -379,15 +403,20 @@ private fun PlainList(
             listState.requestScrollToItem(0)
         }
     }
-    val showEmpty = showUpdates && all.isEmpty() && pinned.isEmpty()
+    val emptyText = when (tab) {
+        Inbox.Humans -> null
+        Inbox.Bots -> R.string.updates_empty
+        Inbox.BadBots -> R.string.bad_bots_empty
+    }
+    val showEmpty = emptyText != null && all.isEmpty() && pinned.isEmpty()
     val hasTop = showPermissionBanner || showNumberBanner || pinned.isNotEmpty() || showEmpty
     LazyColumn(
         modifier.fillMaxSize(),
         state = listState,
         contentPadding = PaddingValues(bottom = 96.dp),
-        // No end-of-list stretch: on a list too short to scroll (often bots), a
-        // pull dragged every row down the screen and left it blank for a moment.
-        overscrollEffect = null,
+        // Android's usual stretch at the ends, like a conversation: a little
+        // give that shows the pull. (v0.7.8 turned it off; v0.7.9's fixes made
+        // that unnecessary.)
     ) {
         // Only when it has something in it: an empty item at the top gave the
         // list nothing real to hold on to there.
@@ -408,9 +437,9 @@ private fun PlainList(
                     ) { TextButton(onClick = actions.onAddNumber) { Text(stringResource(R.string.banner_number_button)) } }
                 }
                 if (pinned.isNotEmpty()) PinnedRow(pinned, menu)
-                if (showEmpty) {
+                if (showEmpty && emptyText != null) {
                     Text(
-                        stringResource(R.string.updates_empty),
+                        stringResource(emptyText),
                         style = MaterialTheme.typography.bodyMedium,
                         color = LocalChatColors.current.subtle,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 20.dp),
@@ -421,7 +450,9 @@ private fun PlainList(
         items(all, key = { it.threadId }) {
             // Rows fade in and out but don't glide to new places: the slow glide
             // dragged the whole list down the screen when it reloaded at the top.
-            SwipeToMove(it, menu, Modifier.animateItem(placementSpec = null)) { ConversationRow(it, emphasized = it.needsAttention, menu = menu) }
+            SwipeToMove(it, menu, Modifier.animateItem(placementSpec = null)) {
+                ConversationRow(it, emphasized = it.needsAttention && tab != Inbox.BadBots, menu = menu)
+            }
         }
     }
 }
@@ -567,42 +598,52 @@ private fun ConversationRow(conversation: Conversation, emphasized: Boolean, men
 private class RowMenu(
     val actions: ListActions,
     val onAskDelete: (Conversation) -> Unit,
-    val onMove: (Conversation, toUpdates: Boolean) -> Unit,
+    val onMove: (Conversation, to: Inbox) -> Unit,
 )
 
 /**
- * Swipe a row toward the tab it should go to: bots is on the right, so a
- * conversation swipes right into it, and an update swipes left back out.
+ * Swipe a row toward the tab it should go to. The tabs run humans | bots |
+ * bad bots, so a swipe right moves a row one tab right and a swipe left one
+ * tab left. Humans never swipe straight to bad bots: blocking a person takes
+ * the long-press menu, so a stray swipe can't do it.
  */
 @Composable
 private fun SwipeToMove(conversation: Conversation, menu: RowMenu, modifier: Modifier, content: @Composable () -> Unit) {
-    val toUpdates = !conversation.isUpdate
+    val right = rightOf(conversation.inbox)
+    val left = leftOf(conversation.inbox)
     val threshold = with(LocalDensity.current) { SWIPE_THRESHOLD.toPx() }
     // A fresh state per tab, and deliberately not saved: the list saves state by
     // conversation, so a saved one would come back "swiped off" when the
-    // conversation shows up in the other tab, where that direction is
+    // conversation shows up in another tab, where that direction may be
     // disabled, and the swipe layout crashes placing it (v0.7.1).
-    val state = remember(conversation.threadId, toUpdates) {
+    val state = remember(conversation.threadId, conversation.inbox) {
         SwipeToDismissBoxState(SwipeToDismissBoxValue.Settled, positionalThreshold = { threshold })
     }
     SwipeToDismissBox(
         state = state,
         modifier = modifier,
-        enableDismissFromStartToEnd = toUpdates,
-        enableDismissFromEndToStart = !toUpdates,
+        enableDismissFromStartToEnd = right != null,
+        enableDismissFromEndToStart = left != null,
         // The row has slid off screen; the list drops it right away and closes the gap.
-        onDismiss = { menu.onMove(conversation, toUpdates) },
+        onDismiss = { direction ->
+            val to = if (direction == SwipeToDismissBoxValue.StartToEnd) right else left
+            if (to != null) menu.onMove(conversation, to)
+        },
         backgroundContent = {
+            val towardRight = state.dismissDirection == SwipeToDismissBoxValue.StartToEnd
+            val to = if (towardRight) right else left
             Box(
                 Modifier.fillMaxSize().background(LocalChatColors.current.subtle.copy(alpha = 0.18f)).padding(horizontal = 24.dp),
                 // The label sits in the space the row uncovers as it slides away.
-                contentAlignment = if (toUpdates) Alignment.CenterStart else Alignment.CenterEnd,
+                contentAlignment = if (towardRight) Alignment.CenterStart else Alignment.CenterEnd,
             ) {
-                Text(
-                    stringResource(if (toUpdates) R.string.swipe_to_updates else R.string.swipe_to_conversations),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onBackground,
-                )
+                if (to != null) {
+                    Text(
+                        stringResource(swipeLabel(to, towardRight)),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onBackground,
+                    )
+                }
             }
         },
     ) {
@@ -610,7 +651,27 @@ private fun SwipeToMove(conversation: Conversation, menu: RowMenu, modifier: Mod
     }
 }
 
-/** Tap to open, long-press for pin / read / delete. */
+/** The tab a swipe right moves a row to, if any. Humans skip bad bots on purpose (see SwipeToMove). */
+private fun rightOf(inbox: Inbox): Inbox? = when (inbox) {
+    Inbox.Humans -> Inbox.Bots
+    Inbox.Bots -> Inbox.BadBots
+    Inbox.BadBots -> null
+}
+
+/** The tab a swipe left moves a row to, if any. */
+private fun leftOf(inbox: Inbox): Inbox? = when (inbox) {
+    Inbox.Humans -> null
+    Inbox.Bots -> Inbox.Humans
+    Inbox.BadBots -> Inbox.Bots
+}
+
+private fun swipeLabel(to: Inbox, towardRight: Boolean): Int = when (to) {
+    Inbox.Humans -> R.string.swipe_to_conversations
+    Inbox.Bots -> if (towardRight) R.string.swipe_to_updates else R.string.swipe_back_to_bots
+    Inbox.BadBots -> R.string.swipe_to_bad_bots
+}
+
+/** Tap to open, long-press for pin / read / move / delete. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun WithMenu(conversation: Conversation, menu: RowMenu, content: @Composable (Modifier) -> Unit) {
@@ -631,12 +692,25 @@ private fun WithMenu(conversation: Conversation, menu: RowMenu, content: @Compos
                 text = { Text(stringResource(if (conversation.unreadCount > 0) R.string.mark_read else R.string.mark_unread)) },
                 onClick = { open = false; menu.actions.onToggleRead(conversation) },
             )
+            // Every other tab, so anything can go anywhere, a person to bad bots included.
+            Inbox.entries.filter { it != conversation.inbox }.forEach { to ->
+                DropdownMenuItem(
+                    text = { Text(stringResource(moveLabel(to))) },
+                    onClick = { open = false; menu.onMove(conversation, to) },
+                )
+            }
             DropdownMenuItem(
                 text = { Text(stringResource(R.string.delete), color = MaterialTheme.colorScheme.error) },
                 onClick = { open = false; menu.onAskDelete(conversation) },
             )
         }
     }
+}
+
+private fun moveLabel(to: Inbox): Int = when (to) {
+    Inbox.Humans -> R.string.move_to_humans
+    Inbox.Bots -> R.string.move_to_bots
+    Inbox.BadBots -> R.string.move_to_bad_bots
 }
 
 /** humans, then bots, whose name or latest message matches, then matching messages from any conversation. */
@@ -650,7 +724,8 @@ private fun SearchResults(
     modifier: Modifier,
 ) {
     val q = query.trim()
-    val all = remember(sections) { sections.all() }
+    // Bad bots are blocked, so search leaves them out; their tab is where to look.
+    val all = remember(sections) { sections.all().filter { it.inbox != Inbox.BadBots } }
     val byThread = remember(all) { all.associateBy { it.threadId } }
     val conversations = if (q.isEmpty()) emptyList() else all.filter { it.matches(q) }
     var hits by remember { mutableStateOf(emptyList<MessageHit>()) }
@@ -665,7 +740,7 @@ private fun SearchResults(
         hits = actions.onSearchMessages(q)
         searchedFor = q
     }
-    // Messages from conversations that have since been deleted are left out.
+    // Messages from conversations that have since been deleted (or blocked) are left out.
     val shown = hits.filter { it.threadId in byThread }
     // Scrolling through results puts the keyboard away.
     val listState = rememberLazyListState()
@@ -675,8 +750,8 @@ private fun SearchResults(
     }
     LazyColumn(modifier.fillMaxSize(), state = listState) {
         // Grouped by where each conversation lives now, so a moved one shows under its new tab.
-        val humans = conversations.filter { !it.isUpdate }
-        val bots = conversations.filter { it.isUpdate }
+        val humans = conversations.filter { it.inbox == Inbox.Humans }
+        val bots = conversations.filter { it.inbox == Inbox.Bots }
         if (humans.isNotEmpty()) {
             item(key = "h-humans") { SectionHeader(stringResource(R.string.search_section_conversations)) }
             items(humans, key = { it.threadId }) { ConversationRow(it, emphasized = it.needsAttention, menu = menu) }
@@ -753,7 +828,7 @@ private fun MessageHitRow(hit: MessageHit, conversation: Conversation, query: St
                     modifier = Modifier.weight(1f),
                 )
                 Spacer(Modifier.width(8.dp))
-                if (conversation.isUpdate) {
+                if (conversation.inbox == Inbox.Bots) {
                     Text(stringResource(R.string.search_bot_tag), style = MaterialTheme.typography.labelMedium, color = chat.subtle)
                     Text(" · ", style = MaterialTheme.typography.labelMedium, color = chat.subtle)
                 }

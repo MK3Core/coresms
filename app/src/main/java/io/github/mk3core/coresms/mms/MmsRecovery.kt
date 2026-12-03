@@ -3,6 +3,7 @@ package io.github.mk3core.coresms.mms
 import android.content.Context
 import android.provider.Telephony.Mms
 import io.github.mk3core.coresms.data.Prefs
+import io.github.mk3core.coresms.data.Updates
 import io.github.mk3core.coresms.mmslib.pdu.PduHeaders
 
 /**
@@ -51,6 +52,8 @@ object MmsRecovery {
             if (message.expired || Prefs.isMmsGone(context, message.id)) continue
             if (now - Prefs.mmsLastAttempt(context, message.id) < MIN_GAP_MS) continue
             if (MmsDownloadWorker.isQueued(context, message.id)) continue
+            // Blocked: only downloaded by hand.
+            if (Updates.isBadBot(context, message.threadId)) continue
             MmsDownloadWorker.enqueue(context, message.id, MmsDownloadWorker.Mode.HEAL)
         }
     }

@@ -31,21 +31,21 @@ object Prefs {
     // Where a sender's conversations go, when moved by hand (see Updates).
     // Keyed by Updates.key, so it follows the sender, not the thread.
 
-    /** True: always Updates. False: always Conversations. Null: sorted automatically. */
-    fun inboxChoice(context: Context, key: String): Boolean? = when (key) {
-        in prefs(context).getStringSet(KEY_TO_UPDATES, emptySet()).orEmpty() -> true
-        in prefs(context).getStringSet(KEY_TO_CONVERSATIONS, emptySet()).orEmpty() -> false
-        else -> null
+    /** The tab this sender was moved to, or null to sort them automatically. */
+    fun inboxChoice(context: Context, key: String): Inbox? {
+        val p = prefs(context)
+        return INBOX_KEYS.entries.firstOrNull { (_, prefKey) -> key in p.getStringSet(prefKey, emptySet()).orEmpty() }?.key
     }
 
-    fun setInboxChoice(context: Context, key: String, toUpdates: Boolean) {
+    fun setInboxChoice(context: Context, key: String, inbox: Inbox) {
         val p = prefs(context)
-        val updates = p.getStringSet(KEY_TO_UPDATES, emptySet()).orEmpty().toMutableSet()
-        val conversations = p.getStringSet(KEY_TO_CONVERSATIONS, emptySet()).orEmpty().toMutableSet()
-        if (toUpdates) { updates += key; conversations -= key } else { conversations += key; updates -= key }
         p.edit {
-            putStringSet(KEY_TO_UPDATES, updates)
-            putStringSet(KEY_TO_CONVERSATIONS, conversations)
+            // In exactly one set: the chosen tab's.
+            for ((each, prefKey) in INBOX_KEYS) {
+                val keys = p.getStringSet(prefKey, emptySet()).orEmpty().toMutableSet()
+                if (each == inbox) keys += key else keys -= key
+                putStringSet(prefKey, keys)
+            }
         }
     }
 
@@ -129,6 +129,13 @@ object Prefs {
 
     private const val KEY_TO_UPDATES = "inbox_updates"
     private const val KEY_TO_CONVERSATIONS = "inbox_conversations"
+    private const val KEY_TO_BAD_BOTS = "inbox_bad_bots"
+    /** The saved set of senders for each tab. The first two keep their pre-0.8 names, so earlier choices carry over. */
+    private val INBOX_KEYS = mapOf(
+        Inbox.Humans to KEY_TO_CONVERSATIONS,
+        Inbox.Bots to KEY_TO_UPDATES,
+        Inbox.BadBots to KEY_TO_BAD_BOTS,
+    )
     private const val KEY_DETECTED_NUMBER = "detected_number"
     private const val KEY_MMS_ATTEMPT_PREFIX = "mms_attempt_"
     private const val KEY_THEME = "theme_style"

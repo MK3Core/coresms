@@ -100,6 +100,7 @@ import io.github.mk3core.coresms.data.Attachment
 import io.github.mk3core.coresms.data.Carrier
 import io.github.mk3core.coresms.data.Contact
 import io.github.mk3core.coresms.data.DownloadState
+import io.github.mk3core.coresms.data.Inbox
 import io.github.mk3core.coresms.data.Message
 import io.github.mk3core.coresms.data.MessageStatus
 import io.github.mk3core.coresms.data.Phone
@@ -125,6 +126,8 @@ data class ThreadState(
     val resumed: Boolean = true,
     /** A message opened from search, to scroll to and highlight once. */
     val focusKey: String? = null,
+    /** Moved to bad bots: blocked, and the screen says so. */
+    val badBot: Boolean = false,
 ) {
     val isGroup get() = people.size > 1
     val title: String
@@ -160,6 +163,8 @@ class ThreadActions(
     val onCancelResend: () -> Unit,
     /** The newest message has been on screen long enough: mark the conversation read. */
     val onCaughtUp: () -> Unit,
+    /** Takes a bad bot out of the block, into humans or bots. */
+    val onMoveTo: (Inbox) -> Unit,
 )
 
 /** What the Details dialog shows for one message. */
@@ -241,7 +246,10 @@ fun ThreadScreen(state: ThreadState, actions: ThreadActions) {
         },
         bottomBar = { Composer(state, actions, onPlus = { attachOpen = true }) },
     ) { padding ->
-        MessageList(state, actions, Modifier.padding(padding))
+        Column(Modifier.padding(padding)) {
+            if (state.badBot) BadBotBar(actions.onMoveTo)
+            MessageList(state, actions, Modifier.weight(1f))
+        }
     }
 
     state.details?.let { DetailsDialog(it, actions.onDismissDetails) }
@@ -290,6 +298,25 @@ fun ThreadScreen(state: ThreadState, actions: ThreadActions) {
                 }
             },
         )
+    }
+}
+
+/** Says this sender is blocked, with the way back out if that was a mistake. */
+@Composable
+private fun BadBotBar(onMoveTo: (Inbox) -> Unit) {
+    val chat = LocalChatColors.current
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .background(chat.subtle.copy(alpha = 0.12f))
+            .padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 4.dp),
+    ) {
+        Text(stringResource(R.string.bad_bot_bar_title), style = MaterialTheme.typography.titleSmall)
+        Text(stringResource(R.string.bad_bot_bar_body), style = MaterialTheme.typography.bodySmall, color = chat.subtle)
+        Row(Modifier.align(Alignment.End)) {
+            TextButton(onClick = { onMoveTo(Inbox.Bots) }) { Text(stringResource(R.string.move_to_bots)) }
+            TextButton(onClick = { onMoveTo(Inbox.Humans) }) { Text(stringResource(R.string.move_to_humans)) }
+        }
     }
 }
 
