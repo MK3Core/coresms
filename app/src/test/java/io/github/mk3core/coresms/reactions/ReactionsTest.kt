@@ -90,4 +90,13 @@ class ReactionsTest {
         assertTrue(Reactions.matches("This is a long message that got cut…", "This is a long message that got cut off by the phone"))
         assertFalse(Reactions.matches("Something else", "See you"))
     }
+
+    /** A long hostile text must not hang parsing (it runs on every message and notification). */
+    @Test(timeout = 2_000)
+    fun longCraftedTextParsesQuickly() {
+        val unterminated = "Reacted " + " to “x".repeat(100_000)
+        assertNull(Reactions.parse(unterminated))
+        assertNull(Reactions.parse("Removed " + " from “x".repeat(100_000)))
+        assertNull(Reactions.parse("Loved “" + "x".repeat(500_000)))
+    }
 }

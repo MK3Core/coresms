@@ -102,7 +102,8 @@ object Giphy {
         val dir = File(context.cacheDir, "gifs").apply { mkdirs() }
         // Old picks are only needed until the message is sent.
         dir.listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > DAY_MS }?.forEach { it.delete() }
-        val file = File(dir, "${gif.id.ifBlank { "gif" }}-${rendition.bytes}.gif")
+        // The id comes from the network: keep it to letters and digits so it can't name a path.
+        val file = File(dir, "${gif.id.filter { it.isLetterOrDigit() }.take(64).ifBlank { "gif" }}-${rendition.bytes}.gif")
         if (!file.exists() || file.length() == 0L) {
             val connection = (URL(rendition.url).openConnection() as HttpURLConnection).apply {
                 connectTimeout = 10_000

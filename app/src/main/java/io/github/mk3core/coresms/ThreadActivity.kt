@@ -376,6 +376,8 @@ class ThreadActivity : ComponentActivity() {
     private fun openAttachment(attachment: Attachment) {
         if (attachment.isImage || attachment.isVideo || attachment.isAudio) {
             startActivity(ViewerActivity.intent(this, attachment))
+        } else if (attachment.isAppInstaller) {
+            Toast.makeText(this, R.string.attachment_installer_blocked, Toast.LENGTH_LONG).show()
         } else {
             lifecycleScope.launch {
                 val ok = withContext(Dispatchers.IO) { AttachmentFiles.openExternally(this@ThreadActivity, attachment) }

@@ -21,7 +21,13 @@ class MmsSentReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val uri = intent.data ?: return
         val id = runCatching { ContentUris.parseId(uri) }.getOrNull() ?: return
-        intent.getStringExtra(EXTRA_FILE)?.let { File(it).delete() }
+        // Only ever one of our own outgoing PDUs (MmsTransport's folder).
+        intent.getStringExtra(EXTRA_FILE)?.let { path ->
+            runCatching {
+                val file = File(path).canonicalFile
+                if (file.parentFile == File(context.cacheDir, "mms").canonicalFile) file.delete()
+            }
+        }
 
         val response = intent.getByteArrayExtra(SmsManager.EXTRA_MMS_DATA)
         val conf = response?.let { runCatching { PduParser(it, false).parse() as? SendConf }.getOrNull() }

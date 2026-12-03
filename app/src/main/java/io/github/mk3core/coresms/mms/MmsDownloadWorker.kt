@@ -63,8 +63,9 @@ class MmsDownloadWorker(context: Context, params: WorkerParameters) : CoroutineW
         val attempt = "Attempt ${runAttemptCount + 1} (${mode.label})"
 
         val location = pending.contentLocation
-        if (location.isNullOrBlank()) {
-            MmsLog.record(context, id, "$attempt: no carrier link stored for this message")
+        // The link arrives in the MMS notice, which can be forged; carriers only ever use http(s).
+        if (location.isNullOrBlank() || !location.trim().lowercase().let { it.startsWith("http://") || it.startsWith("https://") }) {
+            MmsLog.record(context, id, "$attempt: no usable carrier link stored for this message")
             fail(id, pending, context.getString(R.string.mms_error_no_location), permanent = true)
             return Result.failure()
         }
