@@ -285,14 +285,13 @@ private fun InboxTabs(
             onPlayed = onPlayed,
             onClick = { onSelect(Inbox.Bots) },
         )
-        // Only there to check for mistakes: no count, and dimmer than the others.
+        // Only there to check for mistakes, so no count.
         InboxTab(
             stringResource(R.string.tab_bad_bots),
             selected = tab == Inbox.BadBots,
             arrival = null,
             isNew = isNew,
             onPlayed = onPlayed,
-            dim = true,
             onClick = { onSelect(Inbox.BadBots) },
         )
     }
@@ -306,7 +305,6 @@ private fun InboxTab(
     arrival: Arrival?,
     isNew: (Int) -> Boolean,
     onPlayed: (Int) -> Unit,
-    dim: Boolean = false,
     onClick: () -> Unit,
 ) {
     val pulse = remember { Animatable(1f) }
@@ -323,11 +321,7 @@ private fun InboxTab(
         plusOne.animateTo(0f, tween(1100, delayMillis = 300))
     }
     val highlighted = selected || plusOne.value > 0f
-    val color = when {
-        highlighted -> MaterialTheme.colorScheme.onBackground
-        dim -> LocalChatColors.current.subtle.copy(alpha = 0.6f)
-        else -> LocalChatColors.current.subtle
-    }
+    val color = if (highlighted) MaterialTheme.colorScheme.onBackground else LocalChatColors.current.subtle
     Column(
         Modifier.clickable(onClick = onClick).padding(horizontal = 8.dp, vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
