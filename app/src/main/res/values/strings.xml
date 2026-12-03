@@ -88,6 +88,7 @@
     <string name="back">Back</string>
     <string name="cancel">Cancel</string>
     <string name="attachment_no_app">No app can open this attachment</string>
+    <string name="attachment_installer_blocked">For your safety, CoreSMS doesn\'t open app installers sent by text</string>
 
     <!-- MMS download -->
     <string name="mms_downloading">Downloading picture message…</string>

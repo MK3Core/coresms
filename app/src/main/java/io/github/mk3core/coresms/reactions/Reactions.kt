@@ -52,11 +52,18 @@ object Reactions {
     fun parse(body: String): ParsedReaction? {
         val text = body.trim()
         if (text.length < 6) return null
-        CLASSIC.matchEntire(text)?.let { m ->
-            return ParsedReaction(tapback(m.groupValues[1]).emoji, m.groupValues[2])
-        }
         CLASSIC_MEDIA.matchEntire(text)?.let { m ->
             return ParsedReaction(tapback(m.groupValues[1]).emoji, null, target = m.groupValues[2])
+        }
+        EMOJI_MEDIA.matchEntire(text)?.let { m ->
+            if (isEmoji(m.groupValues[1])) return ParsedReaction(m.groupValues[1], null, target = m.groupValues[2])
+        }
+        // The quoted forms all end in a closing quote. Checked first because
+        // without one, "(.+?) to “(.+)”" backtracks in quadratic time: a long
+        // text from anyone ("Reacted to “x to “x…") would freeze the app.
+        if (text.last() != '”' && text.last() != '"') return null
+        CLASSIC.matchEntire(text)?.let { m ->
+            return ParsedReaction(tapback(m.groupValues[1]).emoji, m.groupValues[2])
         }
         REMOVED_CLASSIC.matchEntire(text)?.let { m ->
             val tapback = TAPBACKS.first { it.removedName == m.groupValues[1] }
@@ -64,9 +71,6 @@ object Reactions {
         }
         EMOJI.matchEntire(text)?.let { m ->
             if (isEmoji(m.groupValues[1])) return ParsedReaction(m.groupValues[1], m.groupValues[2])
-        }
-        EMOJI_MEDIA.matchEntire(text)?.let { m ->
-            if (isEmoji(m.groupValues[1])) return ParsedReaction(m.groupValues[1], null, target = m.groupValues[2])
         }
         REMOVED_EMOJI.matchEntire(text)?.let { m ->
             if (isEmoji(m.groupValues[1])) return ParsedReaction(m.groupValues[1], m.groupValues[2], removed = true)

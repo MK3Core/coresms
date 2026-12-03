@@ -52,6 +52,7 @@ object AttachmentFiles {
 
     /** Opens an attachment CoreSMS can't show itself (contact cards, documents) in another app. */
     fun openExternally(context: Context, attachment: Attachment): Boolean = runCatching {
+        if (attachment.isAppInstaller) return false
         val uri = shareableCopy(context, attachment)
         val view = Intent(Intent.ACTION_VIEW)
             .setDataAndType(uri, attachment.mimeType)
@@ -70,8 +71,18 @@ object AttachmentFiles {
         return FileProvider.getUriForFile(context, "${context.packageName}.mmsfiles", file)
     }
 
+    /**
+     * The sender picks an attachment's name, so it's reduced to a plain file
+     * name: no folders, no "..", no control or invisible characters (a
+     * right-to-left mark can make "gpj.exe" display as "exe.jpg").
+     */
     private fun fileName(attachment: Attachment): String {
-        val base = attachment.name?.substringAfterLast('/')?.takeIf { it.isNotBlank() && it.contains('.') }
+        val base = attachment.name
+            ?.substringAfterLast('/')?.substringAfterLast('\\')
+            ?.filter { !it.isISOControl() && Character.getType(it) != Character.FORMAT.toInt() }
+            ?.trim()?.trimStart('.')
+            ?.take(100)
+            ?.takeIf { it.isNotBlank() && it.contains('.') }
         if (base != null) return base
         val extension = MimeTypeMap.getSingleton().getExtensionFromMimeType(attachment.mimeType) ?: "bin"
         return "CoreSMS_${System.currentTimeMillis()}.$extension"

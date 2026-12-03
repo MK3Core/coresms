@@ -91,7 +91,7 @@ class ComposeActivity : ComponentActivity() {
         }
 
         val link = intent.data?.schemeSpecificPart
-        val linkRecipients = SmsUri.recipients(link)
+        val linkRecipients = SmsUri.recipients(link).filter(Phone::isValidRecipient)
         val draft = intent.getStringExtra("sms_body")
             ?: intent.getStringExtra(Intent.EXTRA_TEXT)
             ?: SmsUri.body(link)
@@ -122,11 +122,18 @@ class ComposeActivity : ComponentActivity() {
         finish()
     }
 
-    private fun sharedUris(): List<Uri> = when (intent.action) {
-        Intent.ACTION_SEND -> listOfNotNull(IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java))
-        Intent.ACTION_SEND_MULTIPLE ->
-            IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java).orEmpty()
-        else -> emptyList()
+    /** Files shared from another app; see [SharedUris] for why some are refused. */
+    private fun sharedUris(): List<Uri> {
+        val uris = when (intent.action) {
+            Intent.ACTION_SEND -> listOfNotNull(IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java))
+            Intent.ACTION_SEND_MULTIPLE ->
+                IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java).orEmpty()
+            else -> emptyList()
+        }
+        return uris
+            .filter { SharedUris.allowed(it.scheme, it.authority, packageName) }
+            .distinct()
+            .take(SharedUris.MAX_ATTACHMENTS)
     }
 }
 

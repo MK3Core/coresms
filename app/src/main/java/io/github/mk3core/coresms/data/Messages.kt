@@ -15,6 +15,9 @@ data class Attachment(val uri: Uri, val mimeType: String, val name: String?) {
     val isVideo get() = mimeType.startsWith("video/")
     val isAudio get() = mimeType.startsWith("audio/")
     val isContactCard get() = mimeType == "text/x-vcard" || mimeType == "text/vcard"
+    /** An Android app installer. Never opened from a message: one tap would start installing it. */
+    val isAppInstaller get() = mimeType.lowercase() == "application/vnd.android.package-archive" ||
+        name?.substringAfterLast('.')?.lowercase() in setOf("apk", "apks", "apkm", "xapk")
 }
 
 enum class MessageStatus { Received, Sending, Sent, Failed }
