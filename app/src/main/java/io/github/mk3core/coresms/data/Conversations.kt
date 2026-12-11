@@ -47,6 +47,7 @@ object Conversations {
         val unread = unreadCounts(context)
         val pendingMms = threadsWithPendingMms(context)
         val pinned = Prefs.pinnedThreads(context).toSet()
+        val newest = newestMessageDates(context)
         val result = mutableListOf<Conversation>()
         runCatching {
             context.contentResolver.query(
@@ -73,7 +74,11 @@ object Conversations {
                     val conversation = Conversation(
                         threadId = threadId,
                         people = people,
-                        date = cursor.getLong(1),
+                        // Android bumps a thread's date when an MMS placeholder lands
+                        // there, and may not roll it back once it's removed (a group
+                        // MMS is announced in the sender's own thread): use the
+                        // newest message actually in the thread.
+                        date = newest[threadId] ?: cursor.getLong(1),
                         snippet = snippet(context, cursor.getString(4), cursor.getInt(5), cursor.getInt(6) != 0, people.size > 1),
                         unreadCount = unread[threadId] ?: 0,
                         hasPendingMms = threadId in pendingMms,
@@ -83,7 +88,20 @@ object Conversations {
                 }
             }
         }
-        return result
+        return result.sortedByDescending { it.date }
+    }
+
+    /** Each thread's newest SMS or MMS (MMS dates are in seconds). */
+    private fun newestMessageDates(context: Context): Map<Long, Long> {
+        val dates = HashMap<Long, Long>()
+        fun scan(uri: Uri, threadColumn: String, dateColumn: String, scale: Long) = runCatching {
+            context.contentResolver.query(uri, arrayOf(threadColumn, dateColumn), null, null, null)?.use { cursor ->
+                while (cursor.moveToNext()) dates.merge(cursor.getLong(0), cursor.getLong(1) * scale) { a, b -> maxOf(a, b) }
+            }
+        }
+        scan(Sms.CONTENT_URI, Sms.THREAD_ID, Sms.DATE, 1)
+        scan(Mms.CONTENT_URI, Mms.THREAD_ID, Mms.DATE, 1000)
+        return dates
     }
 
     /** Just the people and title of one conversation, without loading the whole list. */
